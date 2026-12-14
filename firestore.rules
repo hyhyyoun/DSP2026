@@ -1,0 +1,65 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 관리자 계정 — config.js 의 TEACHER_EMAIL 과 똑같이
+    function isTeacher() {
+      return request.auth != null
+        && request.auth.token.email == "hyhyyoun@gmail.com"
+        && request.auth.token.email_verified == true;
+    }
+
+    function okScore(m) {
+      return m is map && m.keys().hasOnly(['c1','c2','c3','c4']) && m.keys().hasAll(['c1','c2','c3','c4'])
+        && m.c1 is int && m.c1 >= 1 && m.c1 <= 5
+        && m.c2 is int && m.c2 >= 1 && m.c2 <= 5
+        && m.c3 is int && m.c3 >= 1 && m.c3 <= 5
+        && m.c4 is int && m.c4 >= 1 && m.c4 <= 5;
+    }
+    function okLine(t) { return t is string && t.size() > 0 && t.size() <= 30; }
+    function others(d) { return ['g1','g2','g3','g4','g5','g6','g7'].removeAll([d.group]); }
+
+    function validEval(d) {
+      let o = others(d);
+      return d.keys().hasOnly(['name','group','scores','at'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 30
+        && d.group in ['g1','g2','g3','g4','g5','g6','g7']
+        && d.scores is map && d.scores.keys().hasOnly(o) && d.scores.keys().hasAll(o)
+        && okScore(d.scores[o[0]]) && okScore(d.scores[o[1]]) && okScore(d.scores[o[2]])
+        && okScore(d.scores[o[3]]) && okScore(d.scores[o[4]]) && okScore(d.scores[o[5]])
+        && d.at == request.time;
+    }
+    function validReview(d) {
+      let o = others(d);
+      return d.keys().hasOnly(['group','comments','at'])
+        && d.group in ['g1','g2','g3','g4','g5','g6','g7']
+        && d.comments is map && d.comments.keys().hasOnly(o) && d.comments.keys().hasAll(o)
+        && okLine(d.comments[o[0]]) && okLine(d.comments[o[1]]) && okLine(d.comments[o[2]])
+        && okLine(d.comments[o[3]]) && okLine(d.comments[o[4]]) && okLine(d.comments[o[5]])
+        && d.at == request.time;
+    }
+
+    // 점수: 본인 문서만 쓰고 읽기, 관리자는 전체 읽기
+    match /evals/{uid} {
+      allow read: if isTeacher() || (request.auth != null && request.auth.uid == uid);
+      allow create, update: if request.auth != null && request.auth.uid == uid && validEval(request.resource.data);
+      allow delete: if isTeacher();
+    }
+
+    // 한줄평: 이름 없이 저장, 누구나 읽기 (로그인 없이 첫 화면에 보임)
+    match /reviews/{uid} {
+      allow read: if true;
+      allow create, update: if request.auth != null && request.auth.uid == uid && validReview(request.resource.data);
+      allow delete: if isTeacher();
+    }
+
+    // 관리자 평가
+    match /teacher/{docId} {
+      allow read, write: if isTeacher();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
